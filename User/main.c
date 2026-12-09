@@ -1,114 +1,77 @@
 /**
- * ?? F103 ???(STM32F103VET6)???
- * ???:PA8,?????????
- * ????????“????????”(SOS ??),??? 1 ?????
- * ?:STM32F10x ?????(Keil MDK / µVision5)
+ * ??“???” STM32F103VET6 —— RGB ????
+ * ????(????? 2 ?):
+ *   LED_R -> PB5   LED_G -> PB0   LED_B -> PB1
+ *   RGB LED ??,?????,?????
+ * Keil uVision5:?? STM32F103VE ??,??????????
  */
-
 #include "stm32f10x.h"
 
-#define BEEP_PORT      GPIOA
-#define BEEP_CLK       RCC_APB2Periph_GPIOA
-#define BEEP_PIN       GPIO_Pin_8
-#define BEEP_ON()      GPIO_SetBits(BEEP_PORT, BEEP_PIN)
-#define BEEP_OFF()     GPIO_ResetBits(BEEP_PORT, BEEP_PIN)
+/* ?????? system_stm32f10x.c,?????????? 8MHz HSI ?? */
+uint32_t SystemCoreClock __attribute__((weak)) = 8000000UL;
+__weak void SystemInit(void) { }
 
-/* ===== ????,????? ===== */
-#define BEEP_LOOP_TIMES    1U     /* ????????:?? 1 ?(??????) */
-#define BEEP_SHORT_MS      120U   /* ???? */
-#define BEEP_LONG_MS       500U   /* ???? */
-#define BEEP_GAP_MS        150U   /* ??????? */
-#define BEEP_ROUND_GAP_MS  800U   /* ????(?? 1 ??????) */
+#define LED_R_PIN   (1u << 5)
+#define LED_G_PIN   (1u << 0)
+#define LED_B_PIN   (1u << 1)
+#define LED_MASK    (LED_R_PIN | LED_G_PIN | LED_B_PIN)
 
-/* ???? 1???:???????????,?????“?????”???? */
-static const uint32_t beep_pattern[] =
-{
-    BEEP_SHORT_MS, BEEP_SHORT_MS, BEEP_SHORT_MS,   /* ?? */
-    BEEP_LONG_MS,  BEEP_LONG_MS,  BEEP_LONG_MS,    /* ?? */
-    BEEP_SHORT_MS, BEEP_SHORT_MS, BEEP_SHORT_MS    /* ?? */
+/* ????:????“???”???(???) */
+#define C_RED       (LED_R_PIN)
+#define C_GREEN     (LED_G_PIN)
+#define C_BLUE      (LED_B_PIN)
+#define C_YELLOW    (LED_R_PIN | LED_G_PIN)
+#define C_CYAN      (LED_G_PIN  | LED_B_PIN)
+#define C_MAGENTA   (LED_R_PIN | LED_B_PIN)
+#define C_WHITE     (LED_R_PIN | LED_G_PIN | LED_B_PIN)
+
+static const uint32_t color_tab[7] = {
+    C_RED, C_GREEN, C_BLUE, C_YELLOW, C_CYAN, C_MAGENTA, C_WHITE
 };
-#define BEEP_PATTERN_LEN  (sizeof(beep_pattern) / sizeof(beep_pattern[0]))
 
-/**
- * @brief  ?????(?? SysTick,?????,??????? delay.c ??)
- * @note   SystemCoreClock ? system_stm32f10x.c ?? SystemInit() ??,?? 72MHz
- */
-static void Delay_ms(uint32_t ms)
+static volatile uint32_t ms_counter;
+
+void SysTick_Handler(void)
 {
-    while (ms > 0U)
-    {
-        /* ???? 100ms,???????? 24 ? SysTick */
-        uint32_t n = (ms > 100U) ? 100U : ms;
-
-        SysTick->LOAD = (uint32_t)(SystemCoreClock / 1000U * n) - 1U;
-        SysTick->VAL  = 0U;
-        /* ?????(HCLK),??? SysTick ??;????????? 8 ? */
-        SysTick->CTRL = SysTick_CTRL_ENABLE_Msk | SysTick_CTRL_CLKSOURCE_Msk;
-
-        while ((SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk) == 0U)
-        {
-            /* ????? 0 */
-        }
-
-        SysTick->CTRL = 0U;
-        ms -= n;
+    if (ms_counter) {
+        ms_counter--;
     }
 }
 
-/** @brief ????:? on_ms ????? */
-static void Beep_once(uint32_t on_ms)
+static void Delay_ms(uint32_t ms)
 {
-    BEEP_ON();
-    Delay_ms(on_ms);
-    BEEP_OFF();
+    ms_counter = ms;
+    while (ms_counter);
+}
+
+static void RGB_Init(void)
+{
+    RCC->APB2ENR |= RCC_APB2ENR_IOPBEN;          /* ?? GPIOB ?? */
+
+    /* PB0 / PB1 / PB5:????,50MHz */
+    GPIOB->CRL &= ~((0xFu << (0 * 4)) | (0xFu << (1 * 4)) | (0xFu << (5 * 4)));
+    GPIOB->CRL |=  ((0x3u << (0 * 4)) | (0x3u << (1 * 4)) | (0x3u << (5 * 4)));
+
+    GPIOB->ODR |= LED_MASK;                      /* ?? = ?? */
+}
+
+static void RGB_SetColor(uint32_t on_pins)
+{
+    /* on_pins ???????(??),?????(??) */
+    GPIOB->ODR = (GPIOB->ODR & ~LED_MASK) | (LED_MASK & ~on_pins);
 }
 
 int main(void)
 {
-    GPIO_InitTypeDef GPIO_InitStructure;
-    uint8_t round;
     uint8_t i;
 
-    /* SystemInit() ????????????,?????? 72MHz */
+    RGB_Init();
+    SysTick_Config(SystemCoreClock / 1000UL);    /* 1ms ?? */
 
-    /* 1. ?? GPIOA ?? */
-    RCC_APB2PeriphClockCmd(BEEP_CLK, ENABLE);
-
-    /* 2. PA8 ??????? */
-    GPIO_InitStructure.GPIO_Pin   = BEEP_PIN;
-    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_Out_PP;
-    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
-    GPIO_Init(BEEP_PORT, &GPIO_InitStructure);
-
-    /* 3. ????:????? */
-    BEEP_OFF();
-
-    /* 4. ?? BEEP_LOOP_TIMES ? */
-    for (round = 0; round < BEEP_LOOP_TIMES; round++)
-    {
-        /* ???? 2????????? 9 ?:?×3 ? ?×3 ? ?×3 */
-        for (i = 0; i < BEEP_PATTERN_LEN; i++)
-        {
-            Beep_once(beep_pattern[i]);
-
-            /* ????????,???????,?????? */
-            if (i < (BEEP_PATTERN_LEN - 1U))
-            {
-                Delay_ms(BEEP_GAP_MS);
-            }
+    while (1) {
+        for (i = 0; i < 7; i++) {
+            RGB_SetColor(color_tab[i]);
+            Delay_ms(500);                       /* ?????? 500ms */
         }
-
-        /* ???????;??????????? */
-        if (round < (BEEP_LOOP_TIMES - 1U))
-        {
-            Delay_ms(BEEP_ROUND_GAP_MS);
-        }
-    }
-
-    /* 5. ?????,??????? */
-    BEEP_OFF();
-    while (1)
-    {
-        /* ??????,??? */
     }
 }
