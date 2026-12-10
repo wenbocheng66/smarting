@@ -6,6 +6,7 @@
  * Keil uVision5:?? STM32F103VE ??,??????????
  */
 #include "stm32f10x.h"
+#include "key_led_beep.h"   /* KEY1/KEY2/RGB LED/Beeper module */
 
 /* ?????? system_stm32f10x.c,?????????? 8MHz HSI ?? */
 uint32_t SystemCoreClock __attribute__((weak)) = 8000000UL;
@@ -67,11 +68,10 @@ int main(void)
 
     RGB_Init();
     SysTick_Config(SystemCoreClock / 1000UL);    /* 1ms ?? */
+    KeyLedBeep_Init();          /* init keys, RGB LED and beeper */
 
     while (1) {
-        for (i = 0; i < 7; i++) {
-            RGB_SetColor(color_tab[i]);
-            Delay_ms(500);                       /* ?????? 500ms */
-        }
+        KeyLedBeep_Process();    /* handle KEY1/KEY2 and color cycle */
     }
 }
+
