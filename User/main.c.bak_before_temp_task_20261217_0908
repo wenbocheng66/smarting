@@ -1,0 +1,55 @@
+/**
+  ******************************************************************************
+  * @file    main.c
+  * @brief   STM32F103ZE + FreeRTOS V11.1.0
+  * @note    KEY1(PA0): toggle 7-color RGB cycle
+  *          KEY2(PC13): buzzer for 200ms
+  *          USART1 (115200) prints a heartbeat once per second so you can
+  *          verify that the FreeRTOS scheduler is running.
+  ******************************************************************************
+  */
+#include "stm32f10x.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "exti_key_led_beep.h"
+#include "usart1_print.h"
+
+static void Heartbeat_Task( void *pvParameters )
+{
+    ( void ) pvParameters;
+
+    for ( ;; ) {
+        USART1_PrintStr( "FreeRTOS running\r\n" );
+        vTaskDelay( pdMS_TO_TICKS( 1000 ) );
+    }
+}
+
+int main( void )
+{
+    /* Cortex-M3: use all 4 priority bits as preemption priority. */
+    NVIC_PriorityGroupConfig( NVIC_PriorityGroup_4 );
+
+    USART1_Print_Init();
+    ExtiKeyLedBeep_Init();
+
+    xTaskCreate( ExtiKeyLedBeep_Task,
+                 "Keys",
+                 128,
+                 NULL,
+                 2,
+                 NULL );
+
+    xTaskCreate( Heartbeat_Task,
+                 "Heart",
+                 128,
+                 NULL,
+                 1,
+                 NULL );
+
+    USART1_PrintStr( "Starting FreeRTOS scheduler...\r\n" );
+    vTaskStartScheduler();
+
+    /* Should never reach here unless heap is exhausted. */
+    for ( ;; ) {
+    }
+}
