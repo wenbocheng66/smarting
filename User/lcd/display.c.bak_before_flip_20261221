@@ -1,0 +1,87 @@
+/**
+  ******************************************************************************
+  * @file    display.c
+  * @brief   Two-page UI on ILI9341: page0 white/black (uptime + readings),
+  *          page1 blue/white (temperature + humidity). K1 switches pages.
+  ******************************************************************************
+  */
+#include <stdio.h>
+#include "FreeRTOS.h"
+#include "task.h"
+#include "bsp_ili9341_lcd.h"
+#include "display.h"
+
+static volatile uint8_t page_index = 0u;
+static volatile uint8_t temp_int = 0u;
+static volatile uint8_t temp_dec = 0u;
+static volatile uint8_t temp_sign = 0u;
+static volatile uint8_t humi_int = 0u;
+static volatile uint8_t humi_dec = 0u;
+
+static void Draw_Page0( void )
+{
+    uint32_t secs = xTaskGetTickCount() / configTICK_RATE_HZ;
+    uint16_t hh = ( uint16_t ) ( secs / 3600u );
+    uint16_t mm = ( uint16_t ) ( ( secs % 3600u ) / 60u );
+    uint16_t ss = ( uint16_t ) ( secs % 60u );
+    char line[ 32 ];
+
+    LCD_SetColors( BLACK, WHITE );
+    ILI9341_Clear( 0, 0, LCD_X_LENGTH, LCD_Y_LENGTH );
+
+    ILI9341_DispString_EN( 16, 24, "UPTIME" );
+    sprintf( line, "%02d:%02d:%02d", hh, mm, ss );
+    ILI9341_DispString_EN( 16, 56, line );
+
+    sprintf( line, "TEMP %s%d.%dC",
+             ( temp_sign != 0u ) ? "-" : "", temp_int, temp_dec );
+    ILI9341_DispString_EN( 16, 128, line );
+
+    sprintf( line, "HUMI %d.%d%%RH", humi_int, humi_dec );
+    ILI9341_DispString_EN( 16, 168, line );
+}
+
+static void Draw_Page1( void )
+{
+    /* Page1: white background / black text -> name "姓名：温博承".
+     * 6 glyphs of 24px with 2px gaps = 154px wide, centered on 240px. */
+    LCD_SetColors( BLACK, WHITE );
+    ILI9341_Clear( 0, 0, LCD_X_LENGTH, LCD_Y_LENGTH );
+
+    ILI9341_DispName( 43, 140 );
+}
+
+void Display_Init( void )
+{
+    ILI9341_Init();
+    LCD_SetFont( &Font8x16 );
+    Draw_Page0();
+}
+
+void Display_NextPage( void )
+{
+    page_index ^= 1u;
+}
+
+void Display_SetReading( const DHT11_Data_TypeDef *data )
+{
+    temp_int  = data->temp_int;
+    temp_dec  = data->temp_dec;
+    temp_sign = data->temp_sign;
+    humi_int  = data->humidity_int;
+    humi_dec  = data->humidity_dec;
+}
+
+void Display_Task( void *pvParameters )
+{
+    ( void ) pvParameters;
+
+    for ( ;; ) {
+        if ( page_index == 0u ) {
+            Draw_Page0();
+        } else {
+            Draw_Page1();
+        }
+        vTaskDelay( pdMS_TO_TICKS( 250 ) );
+    }
+}

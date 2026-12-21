@@ -17,6 +17,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "misc.h"
+#include "display.h"
 
 /* -------------------- hardware definitions -------------------- */
 #define KEY1_GPIO_PORT      GPIOA
@@ -40,6 +41,7 @@
 #define RGB_R_PIN           GPIO_Pin_5
 #define RGB_G_PIN           GPIO_Pin_0
 #define RGB_B_PIN           GPIO_Pin_1
+/* Full RGB: PB5(R)/PB0(G)/PB1(B). LCD backlight is PD12, not PB1. */
 #define RGB_MASK            ( RGB_R_PIN | RGB_G_PIN | RGB_B_PIN )
 
 #define BEEP_GPIO_PORT      GPIOA
@@ -52,6 +54,7 @@
 #define KEY_DEBOUNCE_MS     50u
 #define KEY_RELEASE_MAX_MS  1000u
 
+/* Common-anode RGB: low level lights a channel. */
 #define COLOR_RED           RGB_R_PIN
 #define COLOR_GREEN         RGB_G_PIN
 #define COLOR_BLUE          RGB_B_PIN
@@ -76,6 +79,8 @@ static volatile uint8_t  g_key1_state;
 static volatile uint8_t  g_key2_state;
 static volatile uint16_t g_key1_cnt;
 static volatile uint16_t g_key2_cnt;
+/* Set by touch (tap anywhere) to run the K1 action inside this task. */
+static volatile uint8_t  g_trigger_k1;
 
 /* -------------------- internal helpers -------------------- */
 static void RGB_SetColor( uint16_t on_pins )
@@ -117,6 +122,9 @@ static void KEY1_Action( uint32_t now )
     } else {
         ColorCycle_Start( now );
     }
+
+    /* K1 also switches the LCD page while keeping the original LED function. */
+    Display_NextPage();
 }
 
 static void KEY2_Action( uint32_t now )
@@ -203,6 +211,13 @@ void ExtiKeyLedBeep_Task( void *pvParameters )
                           KEY2_GPIO_PORT, KEY2_GPIO_PIN,
                           KEY2_EXTI_LINE, now, KEY2_Action );
 
+        /* Touch tap anywhere -> run exactly the K1 action in this task
+         * context (avoids cross-task access to the LED/page state). */
+        if ( g_trigger_k1 != 0u ) {
+            g_trigger_k1 = 0u;
+            KEY1_Action( now );
+        }
+
         vTaskDelay( 1 ); /* configTICK_RATE_HZ = 1000 -> 1ms */
     }
 }
@@ -268,4 +283,10 @@ void ExtiKeyLedBeep_Init( void )
     g_key2_state    = 0u;
     g_key1_cnt      = 0u;
     g_key2_cnt      = 0u;
+    g_trigger_k1    = 0u;
+}
+
+void ExtiKeyLedBeep_TriggerK1( void )
+{
+    g_trigger_k1 = 1u;
 }

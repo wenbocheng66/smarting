@@ -17,5 +17,8 @@
 
 void ExtiKeyLedBeep_Init( void );
 void ExtiKeyLedBeep_Task( void *pvParameters );
+/* Trigger the same action as pressing K1 (toggle colour cycle + LCD page).
+ * Safe to call from another task; the action runs in ExtiKeyLedBeep_Task. */
+void ExtiKeyLedBeep_TriggerK1( void );
 
 #endif /* __EXTI_KEY_LED_BEEP_H */
