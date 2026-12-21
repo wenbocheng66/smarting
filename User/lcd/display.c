@@ -17,6 +17,7 @@
 #define ROW_TIME_Y          56u
 #define ROW_TEMP_Y          128u
 #define ROW_HUMI_Y          168u
+#define ROW_STEP_Y          208u         /* step count, below temperature/humidity */
 #define ROW_NAME_Y          140u
 #define ROW_H               24u          /* 8x16 font drawn in 24px-tall band */
 
@@ -26,6 +27,7 @@ static volatile uint8_t temp_dec = 0u;
 static volatile uint8_t temp_sign = 0u;
 static volatile uint8_t humi_int = 0u;
 static volatile uint8_t humi_dec = 0u;
+static volatile uint32_t step_count = 0u;
 
 /* Cache of last-drawn values: avoid any redraw when nothing changed */
 static uint8_t  cache_page      = 0xFFu;   /* force first draw */
@@ -35,6 +37,7 @@ static uint8_t  cache_temp_dec  = 0xFFu;
 static uint8_t  cache_temp_sign = 0xFFu;
 static uint8_t  cache_humi_int  = 0xFFu;
 static uint8_t  cache_humi_dec  = 0xFFu;
+static uint32_t cache_steps     = 0xFFFFFFFFu;
 
 static void Clear_Row( uint16_t y, uint16_t h )
 {
@@ -82,6 +85,16 @@ static void Draw_Humi_Row( void )
     ILI9341_DispString_EN( 16, ROW_HUMI_Y, line );
 }
 
+static void Draw_Step_Row( void )
+{
+    char line[ 32 ];
+
+    LCD_SetColors( BLACK, WHITE );
+    Clear_Row( ROW_STEP_Y, ROW_H );
+    sprintf( line, "STEPS %lu", ( unsigned long ) step_count );
+    ILI9341_DispString_EN( 16, ROW_STEP_Y, line );
+}
+
 static void Draw_Page1( void )
 {
     LCD_SetColors( BLACK, WHITE );
@@ -120,6 +133,11 @@ void Display_SetReading( const DHT11_Data_TypeDef *data )
     humi_dec  = data->humidity_dec;
 }
 
+void Display_SetSteps( uint32_t steps )
+{
+    step_count = steps;
+}
+
 void Display_Task( void *pvParameters )
 {
     ( void ) pvParameters;
@@ -134,6 +152,7 @@ void Display_Task( void *pvParameters )
                 Draw_Time_Row( secs );
                 Draw_Temp_Row();
                 Draw_Humi_Row();
+                Draw_Step_Row();
             } else {
                 Draw_Page1();
             }
@@ -144,6 +163,7 @@ void Display_Task( void *pvParameters )
             cache_temp_sign = temp_sign;
             cache_humi_int  = humi_int;
             cache_humi_dec  = humi_dec;
+            cache_steps     = step_count;
         } else if ( page_index == 0u ) {
             /* Only repaint the rows whose value actually changed */
             if ( secs != cache_sec ) {
@@ -163,6 +183,10 @@ void Display_Task( void *pvParameters )
                 Draw_Humi_Row();
                 cache_humi_int = humi_int;
                 cache_humi_dec = humi_dec;
+            }
+            if ( step_count != cache_steps ) {
+                Draw_Step_Row();
+                cache_steps = step_count;
             }
         }
         /* page1 is static -> no repaint at all, zero flicker */

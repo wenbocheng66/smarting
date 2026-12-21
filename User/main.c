@@ -18,6 +18,7 @@
 #include "dht11.h"
 #include "display.h"
 #include "xpt2046.h"
+#include "mpu6050.h"
 
 /* Tap anywhere on the touch panel -> run the K1 action (switch LCD page and
  * toggle the RGB colour cycle). Presence is detected from raw ADC values (not
@@ -68,6 +69,31 @@ static void Touch_Task( void *pvParameters )
     }
 }
 
+/* Poll the MPU6050 shake-to-step detector. Every accepted shake increments
+ * the step count once; the value is pushed to the display module and printed
+ * on USART1 for debug/calibration. */
+static void MPU6050_Task( void *pvParameters )
+{
+    uint8_t id;
+
+    ( void ) pvParameters;
+
+    id = MPU6050_ReadID();
+    if ( id == 0x68u ) {
+        USART1_PrintStr( "MPU6050 detected (WHO_AM_I=0x68)\r\n" );
+    } else {
+        printf( "MPU6050 WHO_AM_I=0x%02X (check PB6/PB7 wiring)\r\n", ( unsigned ) id );
+    }
+
+    for ( ;; ) {
+        if ( MPU6050_StepUpdate() ) {
+            printf( "STEP %lu\r\n", ( unsigned long ) MPU6050_GetSteps() );
+        }
+        Display_SetSteps( MPU6050_GetSteps() );
+        vTaskDelay( pdMS_TO_TICKS( 20 ) );   /* 50 Hz sampling */
+    }
+}
+
 static void DHT11_Task( void *pvParameters )
 {
     DHT11_Data_TypeDef dht;
@@ -112,6 +138,7 @@ int main( void )
     XPT2046_Init();
     ExtiKeyLedBeep_Init();
     DHT11_Init();
+    MPU6050_Init();
 
     xTaskCreate( ExtiKeyLedBeep_Task,
                  "Keys",
@@ -136,6 +163,13 @@ int main( void )
 
     xTaskCreate( Touch_Task,
                  "Touch",
+                 256,
+                 NULL,
+                 1,
+                 NULL );
+
+    xTaskCreate( MPU6050_Task,
+                 "MPU6050",
                  256,
                  NULL,
                  1,
